@@ -99,9 +99,10 @@ setup_gitconfig_overrides() {
   local personal_email="" work_email="" content
 
   if [[ ! -f "$HOME/.gitconfig-personal" ]]; then
-    if [[ "${YES:-0}" != "1" ]]; then
-      printf "Personal email for git commits: "
-      read -r personal_email
+    if [[ "${YES:-0}" != "1" ]] && { exec 3<>/dev/tty; } 2>/dev/null; then
+      printf "Personal email for git commits: " >&3
+      read -r personal_email <&3 || personal_email=""
+      exec 3>&- 3<&-
     fi
     content="$(cat "$DOTFILES_DIR/.gitconfig-personal.template")"
     [[ -n "$personal_email" ]] && content="${content//\[PERSONAL EMAIL\]/$personal_email}"
@@ -110,9 +111,10 @@ setup_gitconfig_overrides() {
   fi
 
   if [[ ! -f "$HOME/.gitconfig-work" ]]; then
-    if [[ "${YES:-0}" != "1" ]]; then
-      printf "Work email for git commits: "
-      read -r work_email
+    if [[ "${YES:-0}" != "1" ]] && { exec 3<>/dev/tty; } 2>/dev/null; then
+      printf "Work email for git commits: " >&3
+      read -r work_email <&3 || work_email=""
+      exec 3>&- 3<&-
     fi
     content="$(cat "$DOTFILES_DIR/.gitconfig-work.template")"
     [[ -n "$work_email" ]] && content="${content//\[WORK EMAIL\]/$work_email}"
