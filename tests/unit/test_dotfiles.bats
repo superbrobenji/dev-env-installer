@@ -263,3 +263,74 @@ setup() {
   [[ "$output" == *"missing"* || "$output" == *"not found"* ]]
   rm -rf "$tmp"
 }
+
+@test "write_gitconfig_local warns about work fallback when only _personal key exists" {
+  local tmp
+  tmp="$(mktemp -d)"
+  mkdir -p "$tmp/.ssh"
+  touch "$tmp/.ssh/id_ecdsa_personal"
+  HOME="$tmp" OS=linux run write_gitconfig_local
+  assert_success
+  [[ "$output" == *"missing"* || "$output" == *"not found"* ]]
+  [[ "$output" == *"id_ecdsa"* ]]
+  [[ "$output" != *"id_ecdsa_personal"* ]]
+  rm -rf "$tmp"
+}
+
+@test "write_gitconfig_local appends include to existing ~/.gitconfig-personal when missing" {
+  local tmp
+  tmp="$(mktemp -d)"
+  cat > "$tmp/.gitconfig-personal" <<'EOF'
+[user]
+	email = old@example.com
+	signingkey = ~/.ssh/id_ed25519_personal
+[core]
+	sshCommand = ssh -i ~/.ssh/id_ed25519_personal -o IdentitiesOnly=yes
+EOF
+  HOME="$tmp" OS=linux write_gitconfig_local
+  grep -q "path = ~/.gitconfig-local-personal" "$tmp/.gitconfig-personal"
+  grep -q "path = ~/.gitconfig-local-work" "$tmp/.gitconfig-work" 2>/dev/null \
+    || [[ ! -e "$tmp/.gitconfig-work" ]]
+  rm -rf "$tmp"
+}
+
+@test "write_gitconfig_local does not duplicate include line on re-run" {
+  local tmp count
+  tmp="$(mktemp -d)"
+  printf '[user]\n\temail = old@example.com\n' > "$tmp/.gitconfig-personal"
+  HOME="$tmp" OS=linux write_gitconfig_local
+  HOME="$tmp" OS=linux write_gitconfig_local
+  count=$(grep -c "path = ~/.gitconfig-local-personal" "$tmp/.gitconfig-personal")
+  [[ "$count" -eq 1 ]]
+  rm -rf "$tmp"
+}
+
+@test "effective git resolution picks per-context signingkey over global override" {
+  local tmp
+  tmp="$(mktemp -d)"
+  mkdir -p "$tmp/.ssh" "$tmp/projects/personal/foo"
+  touch "$tmp/.ssh/id_ed25519_personal" "$tmp/.ssh/id_ed25519_work"
+  cat > "$tmp/.gitconfig" <<EOF
+[user]
+	name = Test User
+[include]
+	path = $tmp/.gitconfig-local
+[includeIf "gitdir:$tmp/projects/personal/"]
+	path = $tmp/.gitconfig-personal
+[includeIf "gitdir:$tmp/projects/work/"]
+	path = $tmp/.gitconfig-work
+EOF
+  cat > "$tmp/.gitconfig-personal" <<EOF
+[user]
+	email = p@example.com
+[include]
+	path = $tmp/.gitconfig-local-personal
+EOF
+  HOME="$tmp" OS=macos write_gitconfig_local
+  sed -i "s|~/.gitconfig-local-personal|$tmp/.gitconfig-local-personal|g" "$tmp/.gitconfig-personal"
+  ( cd "$tmp/projects/personal/foo" && git init -q )
+  run env HOME="$tmp" git -C "$tmp/projects/personal/foo" config --get user.signingkey
+  assert_success
+  assert_output "~/.ssh/id_ed25519_personal"
+  rm -rf "$tmp"
+}

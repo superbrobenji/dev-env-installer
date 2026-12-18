@@ -124,7 +124,7 @@ setup_gitconfig_overrides() {
 }
 
 write_gitconfig_local() {
-  local algo base_path context ctx_path chosen_path header
+  local algo base_path context ctx_path chosen_path header overlay include_line
   case "$OS" in
     macos) algo=ed25519 ;;
     linux) algo=ecdsa ;;
@@ -139,6 +139,8 @@ $header
 [user]
 	signingkey = $base_path
 EOF
+  [[ -f "$HOME/.ssh/id_$algo" ]] \
+    || warn "signing key ~/.ssh/id_$algo missing — git commit will fail until you generate it"
 
   for context in personal work; do
     ctx_path="$HOME/.ssh/id_${algo}_${context}"
@@ -147,6 +149,8 @@ EOF
       chosen_path="~/.ssh/id_${algo}_${context}"
     else
       chosen_path="$base_path"
+      [[ -f "$HOME/.ssh/id_$algo" ]] \
+        || warn "${context} signing key ~/.ssh/id_${algo}_${context} missing and base ~/.ssh/id_$algo missing — ${context} git commits will fail"
     fi
     cat > "$HOME/.gitconfig-local-${context}" <<EOF
 $header
@@ -155,13 +159,14 @@ $header
 [core]
 	sshCommand = ssh -i $chosen_path -o IdentitiesOnly=yes
 EOF
-  done
 
-  if [[ ! -f "$HOME/.ssh/id_$algo" ]] \
-    && [[ ! -f "$HOME/.ssh/id_${algo}_personal" ]] \
-    && [[ ! -f "$HOME/.ssh/id_${algo}_work" ]]; then
-    warn "signing key ~/.ssh/id_$algo missing — git commit will fail until you generate it"
-  fi
+    overlay="$HOME/.gitconfig-${context}"
+    include_line="	path = ~/.gitconfig-local-${context}"
+    if [[ -f "$overlay" ]] && ! grep -qxF "$include_line" "$overlay"; then
+      printf '\n[include]\n%s\n' "$include_line" >> "$overlay"
+      log "appended [include] ~/.gitconfig-local-${context} to $overlay"
+    fi
+  done
 }
 
 ensure_zshrc_local_stub() {
